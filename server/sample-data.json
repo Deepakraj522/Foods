@@ -1,0 +1,17 @@
+{
+  "students": [
+    { "roll_no": "21CS001", "name": "Rahul Kumar", "year": 2, "department": "CSE", "rfid_uid": "A1B2C3D4" },
+    { "roll_no": "21CS002", "name": "Priya Singh", "year": 2, "department": "CSE", "rfid_uid": "E5F6G7H8" },
+    { "roll_no": "21EC001", "name": "Arun Sharma", "year": 3, "department": "ECE", "rfid_uid": "I9J0K1L2" },
+    { "roll_no": "21ME001", "name": "Kiran Patel", "year": 1, "department": "MECH", "rfid_uid": "M3N4O5P6" },
+    { "roll_no": "21EE001", "name": "Sneha Reddy", "year": 4, "department": "EEE", "rfid_uid": "Q7R8S9T0" }
+  ],
+  "waste_logs": [
+    { "rfid_uid": "A1B2C3D4", "waste_weight": 50, "device_id": "MESS_01" },
+    { "rfid_uid": "A1B2C3D4", "waste_weight": 150, "device_id": "MESS_01" },
+    { "rfid_uid": "E5F6G7H8", "waste_weight": 80, "device_id": "MESS_01" },
+    { "rfid_uid": "I9J0K1L2", "waste_weight": 200, "device_id": "MESS_02" },
+    { "rfid_uid": "M3N4O5P6", "waste_weight": 30, "device_id": "MESS_01" },
+    { "rfid_uid": "Q7R8S9T0", "waste_weight": 180, "device_id": "MESS_02" }
+  ]
+}
