@@ -73,6 +73,7 @@ function Dashboard() {
     deviceComparison: [],
     monthlyFines: []
   });
+  const [allDepartments, setAllDepartments] = useState([]);
   const navigate = useNavigate();
   const token = localStorage.getItem('token');
 
@@ -104,7 +105,16 @@ function Dashboard() {
         setWasteLogs(wasteRes.data.data || []);
         setFines(fineRes.data.data || []);
         setStudents(studentRes.data.data || []);
+
+        // Try to fetch departments (optional)
+        try {
+          const deptRes = await axios.get(`${API}/departments`, { headers });
+          setAllDepartments(deptRes.data.data || []);
+        } catch (e) {
+          console.log('Departments endpoint not available');
+        }
       } catch (err) {
+        console.error('Fetch error:', err);
         if (err.response?.status === 401) { localStorage.removeItem('token'); navigate('/login'); }
       }
       setLoading(false);
@@ -237,8 +247,10 @@ function Dashboard() {
     return sortData(data);
   };
 
-  // Get unique departments
-  const departments = [...new Set(students.map(s => s.department))];
+  // Get unique departments - use allDepartments if available, fallback to student data
+  const departments = allDepartments.length > 0
+    ? allDepartments.map(d => d.code)
+    : [...new Set(students.map(s => s.department))];
 
   // Sort icon
   const SortIcon = ({ column }) => (
@@ -285,9 +297,31 @@ function Dashboard() {
         <section className="summary-section">
           <div className="section-header">
             <h2 className="section-title">System Summary Report</h2>
-            <div className="section-toggle">
-              <button className={activeSection === 'summary' ? 'active' : ''} onClick={() => setActiveSection('summary')}>Summary</button>
-              <button className={activeSection === 'analytics' ? 'active' : ''} onClick={() => setActiveSection('analytics')}>Analytics</button>
+            <div className="section-controls">
+              <button className="export-report-btn" onClick={async () => {
+                try {
+                  const response = await fetch(`${API}/export/full-report`, {
+                    headers: { Authorization: `Bearer ${token}` }
+                  });
+                  const blob = await response.blob();
+                  const url = window.URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = 'Food_Waste_Full_Report.pdf';
+                  document.body.appendChild(a);
+                  a.click();
+                  a.remove();
+                  window.URL.revokeObjectURL(url);
+                } catch (err) {
+                  console.error('Export failed:', err);
+                }
+              }}>
+                Export Full Report (PDF)
+              </button>
+              <div className="section-toggle">
+                <button className={activeSection === 'summary' ? 'active' : ''} onClick={() => setActiveSection('summary')}>Summary</button>
+                <button className={activeSection === 'analytics' ? 'active' : ''} onClick={() => setActiveSection('analytics')}>Analytics</button>
+              </div>
             </div>
           </div>
 
@@ -570,62 +604,115 @@ function Dashboard() {
 
           {activeSection === 'analytics' && (
             <div className="analytics-container">
-              <div className="charts-grid">
-                <div className="chart-card">
-                  <h3 className="chart-title">Daily Waste Trend (Last 7 Days)</h3>
+              {/* KPI Summary Row - Same style as summary cards */}
+              <div className="summary-cards" style={{marginBottom: '20px'}}>
+                <div className="stat-card yellow">
+                  <div className="stat-value">{summary?.total_waste_weight_kg || 0} Kg</div>
+                  <div className="stat-label">TOTAL WASTE</div>
+                </div>
+                <div className="stat-card green">
+                  <div className="stat-value">{summary?.total_waste_events || 0}</div>
+                  <div className="stat-label">WASTE EVENTS</div>
+                </div>
+                <div className="stat-card red">
+                  <div className="stat-value">Rs. {summary?.total_fine_amount || 0}</div>
+                  <div className="stat-label">FINES COLLECTED</div>
+                </div>
+                <div className="stat-card cyan">
+                  <div className="stat-value">{summary?.today_events || 0}</div>
+                  <div className="stat-label">TODAY'S EVENTS</div>
+                </div>
+              </div>
+
+              {/* Charts Row 1 */}
+              <div className="charts-row">
+                <div className="chart-card small">
+                  <h3 className="chart-title">Waste Distribution</h3>
                   <div className="chart-wrapper">
-                    <Line
+                    <Doughnut
                       data={{
-                        labels: analytics.dailyTrend.map(d => new Date(d.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })),
+                        labels: ['Normal', 'Exceeded'],
                         datasets: [{
-                          label: 'Total Waste (g)',
-                          data: analytics.dailyTrend.map(d => d.total_waste),
-                          borderColor: '#003366',
-                          backgroundColor: 'rgba(0, 51, 102, 0.1)',
-                          fill: true,
-                          tension: 0.3
+                          data: [analytics.wasteDistribution.normal, analytics.wasteDistribution.exceeded],
+                          backgroundColor: ['#f5a623', '#003366'],
+                          borderWidth: 0
                         }]
                       }}
                       options={{
                         responsive: true,
                         maintainAspectRatio: false,
-                        plugins: { legend: { display: false } },
-                        scales: { y: { beginAtZero: true } }
+                        cutout: '65%',
+                        plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 10 } } } }
                       }}
                     />
                   </div>
                 </div>
 
-                <div className="chart-card">
+                <div className="chart-card medium">
                   <h3 className="chart-title">Department-wise Waste</h3>
                   <div className="chart-wrapper">
                     <Bar
                       data={{
                         labels: analytics.departmentWaste.map(d => d.department),
                         datasets: [{
-                          label: 'Total Waste (g)',
+                          label: 'Waste (g)',
                           data: analytics.departmentWaste.map(d => d.total_waste),
-                          backgroundColor: ['#003366', '#28a745', '#ffc107', '#dc3545', '#17a2b8', '#6f42c1']
+                          backgroundColor: '#003366'
                         }]
                       }}
                       options={{
                         responsive: true,
                         maintainAspectRatio: false,
                         plugins: { legend: { display: false } },
-                        scales: { y: { beginAtZero: true } }
+                        scales: {
+                          y: { beginAtZero: true, grid: { display: false } },
+                          x: { grid: { display: false }, ticks: { font: { size: 9 } } }
+                        }
                       }}
                     />
                   </div>
                 </div>
 
-                <div className="chart-card">
+                <div className="chart-card medium">
+                  <h3 className="chart-title">Daily Trend (7 Days)</h3>
+                  <div className="chart-wrapper">
+                    <Line
+                      data={{
+                        labels: analytics.dailyTrend.map(d => new Date(d.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })),
+                        datasets: [{
+                          label: 'Waste (g)',
+                          data: analytics.dailyTrend.map(d => d.total_waste),
+                          borderColor: '#f5a623',
+                          backgroundColor: 'rgba(245, 166, 35, 0.1)',
+                          fill: true,
+                          tension: 0.4,
+                          pointRadius: 3
+                        }]
+                      }}
+                      options={{
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: { legend: { display: false } },
+                        scales: {
+                          y: { beginAtZero: true, grid: { color: '#eee' } },
+                          x: { grid: { display: false } }
+                        }
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Charts Row 2 */}
+              <div className="charts-row">
+                <div className="chart-card medium">
                   <h3 className="chart-title">Top 5 Waste Contributors</h3>
                   <div className="chart-wrapper">
                     <Bar
                       data={{
-                        labels: analytics.topWasters.map(d => d.name),
+                        labels: analytics.topWasters.map(d => d.name?.split(' ')[0] || d.name),
                         datasets: [{
-                          label: 'Total Waste (g)',
+                          label: 'Waste (g)',
                           data: analytics.topWasters.map(d => d.total_waste),
                           backgroundColor: '#dc3545'
                         }]
@@ -635,75 +722,64 @@ function Dashboard() {
                         responsive: true,
                         maintainAspectRatio: false,
                         plugins: { legend: { display: false } },
-                        scales: { x: { beginAtZero: true } }
+                        scales: {
+                          x: { beginAtZero: true, grid: { color: '#eee' } },
+                          y: { grid: { display: false } }
+                        }
                       }}
                     />
                   </div>
                 </div>
 
-                <div className="chart-card">
-                  <h3 className="chart-title">Waste Status Distribution</h3>
-                  <div className="chart-wrapper doughnut">
-                    <Doughnut
-                      data={{
-                        labels: ['Normal (≤100g)', 'Exceeded (>100g)'],
-                        datasets: [{
-                          data: [analytics.wasteDistribution.normal, analytics.wasteDistribution.exceeded],
-                          backgroundColor: ['#28a745', '#dc3545'],
-                          borderWidth: 2
-                        }]
-                      }}
-                      options={{
-                        responsive: true,
-                        maintainAspectRatio: false,
-                        plugins: { legend: { position: 'bottom' } }
-                      }}
-                    />
-                  </div>
-                </div>
-
-                <div className="chart-card">
-                  <h3 className="chart-title">Mess/Device Comparison</h3>
+                <div className="chart-card small">
+                  <h3 className="chart-title">Mess Comparison</h3>
                   <div className="chart-wrapper">
                     <Bar
                       data={{
                         labels: analytics.deviceComparison.map(d => d.device_id),
                         datasets: [{
-                          label: 'Total Waste (g)',
+                          label: 'Waste (g)',
                           data: analytics.deviceComparison.map(d => d.total_waste),
-                          backgroundColor: ['#003366', '#17a2b8', '#6f42c1', '#ffc107']
+                          backgroundColor: ['#003366', '#17a2b8']
                         }]
                       }}
                       options={{
                         responsive: true,
                         maintainAspectRatio: false,
                         plugins: { legend: { display: false } },
-                        scales: { y: { beginAtZero: true } }
+                        scales: {
+                          y: { beginAtZero: true, grid: { display: false } },
+                          x: { grid: { display: false } }
+                        }
                       }}
                     />
                   </div>
                 </div>
 
-                <div className="chart-card">
-                  <h3 className="chart-title">Monthly Fines Collected</h3>
+                <div className="chart-card medium">
+                  <h3 className="chart-title">Monthly Fines</h3>
                   <div className="chart-wrapper">
                     <Line
                       data={{
                         labels: analytics.monthlyFines.map(d => d.month),
                         datasets: [{
-                          label: 'Fine Amount (Rs.)',
+                          label: 'Fines (Rs.)',
                           data: analytics.monthlyFines.map(d => d.total_fines),
                           borderColor: '#28a745',
                           backgroundColor: 'rgba(40, 167, 69, 0.1)',
                           fill: true,
-                          tension: 0.3
+                          tension: 0.4,
+                          pointRadius: 3
                         }]
                       }}
                       options={{
                         responsive: true,
                         maintainAspectRatio: false,
                         plugins: { legend: { display: false } },
-                        scales: { y: { beginAtZero: true } }
+                        scales: {
+                          y: { beginAtZero: true, grid: { color: '#eee' } },
+                          x: { grid: { display: false } }
+                        }
                       }}
                     />
                   </div>
